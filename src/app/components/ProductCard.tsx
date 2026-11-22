@@ -44,27 +44,15 @@ export function ProductCard({ product, onEdit, onDelete, onReplenishment }: Prod
 
         {/* Info */}
         <div className="flex-1 min-w-0">
-          <div className="flex items-start justify-between gap-2">
-            <h3 className="font-bold truncate text-sm" style={{ color: '#3D1C1C' }}>
-              {product.name}
-            </h3>
-            {/* Status badge */}
-            <span
-              className="text-xs px-2 py-0.5 rounded-lg font-semibold flex-shrink-0"
-              style={{
-                background: isLowStock ? '#FFE0E0' : '#E0FFE8',
-                color: isLowStock ? '#D95F5F' : '#16A34A',
-              }}
-            >
-              {isLowStock ? '⚠️ Baixo' : '✓ Normal'}
-            </span>
-          </div>
+          <h3 className="font-bold text-sm truncate" style={{ color: '#3D1C1C' }}>
+            {product.name}
+          </h3>
 
           <p className="text-xs mb-2" style={{ color: '#A07080' }}>
             {product.category}
           </p>
 
-          <div className="flex items-center gap-2 flex-wrap text-xs mb-1">
+          <div className="flex items-center gap-2 flex-wrap text-xs mb-1.5">
             <span
               className="px-2 py-0.5 rounded-lg font-medium"
               style={{ background: isLowStock ? '#FFE0E0' : '#F9E4EC', color: isLowStock ? '#D95F5F' : '#7A4A55' }}
@@ -75,15 +63,27 @@ export function ProductCard({ product, onEdit, onDelete, onReplenishment }: Prod
             <span style={{ color: '#A07080' }}>Val: {product.expiry}</span>
           </div>
 
-          {expiry.status !== 'ok' && (
+          {/* Selos: um para o ESTOQUE (quantidade) e outro para a VALIDADE */}
+          <div className="flex items-center gap-1.5 flex-wrap mb-1.5">
             <span
-              className="inline-block text-xs px-2 py-0.5 rounded-lg font-semibold mb-1"
-              style={{ background: expiryColors.bg, color: expiryColors.fg }}
+              className="text-xs px-2 py-0.5 rounded-lg font-semibold whitespace-nowrap"
+              style={{
+                background: isLowStock ? '#FFE0E0' : '#E0FFE8',
+                color: isLowStock ? '#D95F5F' : '#16A34A',
+              }}
             >
-              {expiry.status === 'expired' ? '⛔ ' : '⏳ '}
-              {expiryLabel(product.expiry)}
+              {isLowStock ? '⚠️ Estoque baixo' : '✓ Estoque OK'}
             </span>
-          )}
+            {expiry.status !== 'ok' && (
+              <span
+                className="text-xs px-2 py-0.5 rounded-lg font-semibold whitespace-nowrap"
+                style={{ background: expiryColors.bg, color: expiryColors.fg }}
+              >
+                {expiry.status === 'expired' ? '⛔ ' : '⏳ '}
+                {expiryLabel(product.expiry)}
+              </span>
+            )}
+          </div>
 
           <p className="font-bold text-sm" style={{ color: '#3D1C1C' }}>
             {formatBRL(product.price)}
