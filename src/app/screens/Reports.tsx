@@ -10,45 +10,61 @@ import { STORE_NAME, STORE_UNIT } from '../../lib/store';
 type Period = '7d' | '30d' | 'custom';
 
 
-function isSameDay(a: Date, b: Date) {
-  return a.getDate() === b.getDate() && a.getMonth() === b.getMonth() && a.getFullYear() === b.getFullYear();
+function startOfDay(d: Date) {
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate());
 }
 
-function filterByPeriod(sales: Sale[], period: Period, startDate: string, endDate: string): Sale[] {
-  const now = new Date();
+/** 'AAAA-MM-DD' (input date) → data LOCAL. new Date('AAAA-MM-DD') seria UTC e cairia no dia anterior no Brasil. */
+function parseLocalDate(iso: string): Date | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null;
+}
+
+/** Intervalo de dias completos do período: [início 00:00, fim 00:00]. */
+function getRange(period: Period, startDate: string, endDate: string): { start: Date; end: Date } | null {
+  const today = startOfDay(new Date());
+  if (period === '7d' || period === '30d') {
+    const start = new Date(today);
+    start.setDate(today.getDate() - ((period === '7d' ? 7 : 30) - 1));
+    return { start, end: today };
+  }
+  const start = parseLocalDate(startDate);
+  const end = parseLocalDate(endDate);
+  return start && end && start <= end ? { start, end } : null;
+}
+
+function filterByPeriod(sales: Sale[], range: { start: Date; end: Date } | null): Sale[] {
+  if (!range) return sales;
+  const endExclusive = new Date(range.end);
+  endExclusive.setDate(endExclusive.getDate() + 1);
   return sales.filter((s) => {
     const d = new Date(s.date);
-    if (period === '7d') {
-      const cutoff = new Date(now);
-      cutoff.setDate(cutoff.getDate() - 7);
-      return d >= cutoff;
-    }
-    if (period === '30d') {
-      const cutoff = new Date(now);
-      cutoff.setDate(cutoff.getDate() - 30);
-      return d >= cutoff;
-    }
-    if (period === 'custom' && startDate && endDate) {
-      const start = new Date(startDate);
-      const end = new Date(endDate);
-      end.setHours(23, 59, 59);
-      return d >= start && d <= end;
-    }
-    return true;
+    return d >= range.start && d < endExclusive;
   });
 }
 
-function getDailyData(sales: Sale[], days: number) {
-  const now = new Date();
-  return Array.from({ length: days }, (_, i) => {
-    const day = new Date(now);
-    day.setDate(now.getDate() - (days - 1 - i));
-    const label = day.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
-    const total = sales
-      .filter((s) => isSameDay(new Date(s.date), day))
-      .reduce((acc, s) => acc + s.total, 0);
-    return { label, total };
-  });
+const MAX_CHART_DAYS = 62;
+
+/** Um ponto por dia do período (no personalizado, no máximo os últimos 62 dias). */
+function getDailyData(sales: Sale[], range: { start: Date; end: Date } | null) {
+  const end = range ? range.end : startOfDay(new Date());
+  let start = range ? range.start : new Date(end.getFullYear(), end.getMonth(), end.getDate() - 6);
+  const totalDays = Math.round((end.getTime() - start.getTime()) / 86400000) + 1;
+  if (totalDays > MAX_CHART_DAYS) start = new Date(end.getFullYear(), end.getMonth(), end.getDate() - (MAX_CHART_DAYS - 1));
+
+  const byDay = new Map<string, number>();
+  for (const s of sales) {
+    const key = startOfDay(new Date(s.date)).toDateString();
+    byDay.set(key, (byDay.get(key) ?? 0) + s.total);
+  }
+  const data: { label: string; total: number }[] = [];
+  for (let day = new Date(start); day <= end; day = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1)) {
+    data.push({
+      label: day.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }),
+      total: byDay.get(day.toDateString()) ?? 0,
+    });
+  }
+  return data;
 }
 
 function getTopProducts(sales: Sale[]) {
@@ -71,14 +87,15 @@ export function Reports() {
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
 
-  const filtered = useMemo(() => filterByPeriod(sales, period, startDate, endDate), [sales, period, startDate, endDate]);
+  const range = useMemo(() => getRange(period, startDate, endDate), [period, startDate, endDate]);
+  const filtered = useMemo(() => filterByPeriod(sales, range), [sales, range]);
 
   const faturamento = filtered.reduce((acc, s) => acc + s.total, 0);
   const qtdVendas = filtered.length;
   const lowStockCount = products.filter((p) => p.minStock !== undefined && p.quantity < p.minStock).length;
 
-  const days = period === '30d' ? 14 : 7;
-  const chartData = getDailyData(filtered, days);
+  const chartData = useMemo(() => getDailyData(filtered, range), [filtered, range]);
+  const manyBars = chartData.length > 10;
   const topProducts = getTopProducts(filtered);
 
   const handleExportPDF = () => {
@@ -268,13 +285,14 @@ export function Reports() {
               📊 Faturamento por Dia
             </p>
             <ResponsiveContainer width="100%" height={130}>
-              <BarChart data={chartData} barSize={16}>
+              <BarChart data={chartData} barSize={manyBars ? undefined : 16} maxBarSize={16}>
                 <XAxis
                   dataKey="label"
                   axisLine={false}
                   tickLine={false}
                   tick={{ fontSize: 9, fill: '#A07080' }}
-                  interval={period === '30d' ? 1 : 0}
+                  interval={manyBars ? 'preserveStartEnd' : 0}
+                  minTickGap={6}
                 />
                 <YAxis hide />
                 <Tooltip
